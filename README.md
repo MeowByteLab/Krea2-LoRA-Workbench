@@ -27,7 +27,9 @@ Typical use: you have three Krea2 LoRAs (a style, a character, a detail LoRA) an
 - **Output protection:** LoRA Tools never uses the selected source path as its output and refuses to overwrite an existing file. The processing core enforces this itself (not only the window): it checks before any heavy work, writes to a temporary file, verifies the saved keys and only then moves it into place, so a failed save leaves no partial output.
 - **Memory note:** the structural stripper and SVD resizer materialize output tensors in RAM. Large LoRAs can require substantial memory; close other memory-heavy applications and process one file at a time.
   
-<img width="918" height="1043" alt="Screen-2026-11-25_15-13-31" src="https://github.com/user-attachments/assets/c51c3b02-0705-41dd-9b33-5dab02291963" />
+<img width="900" height="1066" alt="20261209_153056" src="https://github.com/user-attachments/assets/823ffe6f-9bbf-4714-b97a-50ab7c4840ea" />
+
+<img width="900" height="1066" alt="20261209_153208" src="https://github.com/user-attachments/assets/5011de09-117f-4b8f-b5f5-d482e7e86486" />
 
 ## Requirements
 
