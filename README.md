@@ -9,9 +9,9 @@ Typical use: you have three Krea2 LoRAs (a style, a character, a detail LoRA) an
 
 - **Weighted merge** of any number of LoRAs, with a separate coefficient for each (negative values are allowed).
 - **Uniform output rank** via QR + small-core SVD. Only a small `k x k` matrix goes through SVD, so it is fast even for large layers.
-- **CPU only.** No GPU or VRAM needed.
-- **CPU thread control:** choose 1–20 PyTorch intra-op threads in CLI or GUI; the default is 6. More threads are not automatically faster, so benchmark on the target CPU.
-- **Run diagnostics:** each run reports elapsed time, start/end working set, the peak observed by a 50 ms sampler, and the OS-reported lifetime peak working set when available. Working set includes shared and private resident pages (including mapped-file pages); it is process memory, not total system RAM. The sampler can miss brief peaks.
+- **CPU-based processing.** The merger and integrated LoRA Tools GUI operations use CPU; no GPU or VRAM is required for these workflows.
+- **CPU thread control:** the Merger lets you choose 1–20 PyTorch intra-op threads in CLI or GUI; the default is 6. This setting applies to merger processing, not as a universal control for every LoRA Tools operation.
+- **Merger diagnostics:** merge runs report elapsed time, start/end working set, the peak observed by a 50 ms sampler, and the OS-reported lifetime peak working set when available. Working set includes shared and private resident pages (including mapped-file pages); it is process memory, not total system RAM. The sampler can miss brief peaks.
 - **Preflight checks** when you add a file: SafeTensors structure, A/B shapes, key naming, dimension compatibility with the other selected LoRAs. Only headers are read, so this is instant.
 - **Safe by design:**
   - inputs are read-only and can never be chosen as the output;
@@ -23,7 +23,7 @@ Typical use: you have three Krea2 LoRAs (a style, a character, a detail LoRA) an
 - **Unified GUI** with **LoRA Merger** and **LoRA Tools** tabs in one window. The merger keeps its existing workflow, theme selector, validation and live log.
 - **LoRA Tools** includes SVD Resize, structural stripping, and analysis. It imports the standalone processing core from `forge_neo_lora_core.py`; no Forge Neo or Gradio modules are required.
 - **Serialized work:** a shared task gate prevents two memory-heavy operations from running simultaneously. The active job is allowed to finish before the window can close.
-- **CPU-first SVD:** the integrated SVD resizer explicitly selects CPU, avoiding CUDA / VRAM use by default.
+- **CPU-based SVD tools:** the integrated SVD Rank Advisor and SVD Resize GUI workflows explicitly use CPU and do not use CUDA / VRAM.
 - **Output protection:** LoRA Tools never uses the selected source path as its output and refuses to overwrite an existing file. The processing core enforces this itself (not only the window): it checks before any heavy work, writes to a temporary file, verifies the saved keys and only then moves it into place, so a failed save leaves no partial output.
 - **Memory note:** the structural stripper and SVD resizer materialize output tensors in RAM. Large LoRAs can require substantial memory; close other memory-heavy applications and process one file at a time.
   
@@ -42,7 +42,7 @@ Typical use: you have three Krea2 LoRAs (a style, a character, a detail LoRA) an
 python -m pip install -r requirements.txt
 ```
 
-The command-line mode works without `tkinter` and `ttkbootstrap`. The included `requirements.txt` pins a full dependency set and includes `ttkbootstrap`; if you only need CLI, install `torch` and `safetensors` compatible with your environment instead. Avoid installing these packages into Forge Neo's Python unless you intentionally want to modify that environment.
+The command-line mode works without `tkinter` and `ttkbootstrap`, using `Krea2_SVD_LoRA_Workbench.py`. The included `requirements.txt` pins a full dependency set and includes `ttkbootstrap`; if you only need CLI, install `torch` and `safetensors` compatible with your environment instead. Avoid installing these packages into Forge Neo's Python unless you intentionally want to modify that environment.
 
 The merger sets PyTorch's CPU intra-op thread count from `--cpu-threads` before tensor payloads are loaded. Each run prints elapsed wall time, start/end process working set, the peak observed by a 50 ms sampler, and the operating-system lifetime peak working set when available. On Windows, working set includes both shared and private resident pages, including mapped-file pages; it is not the same as private working set and is not total system RAM. The sampler can miss very short-lived peaks, while the Windows lifetime-peak counter records the process high-water mark.
 
@@ -53,7 +53,7 @@ The merger sets PyTorch's CPU intra-op thread count from `--cpu-threads` before 
 Run the script without arguments:
 
 ```bash
-python Krea2_SVD_LoRA_Merger.py
+python Krea2_SVD_LoRA_Workbench.py
 ```
 
 The window opens with two tabs: **LoRA Merger** and **LoRA Tools**.
@@ -73,15 +73,15 @@ Use the theme selector in the bottom-right corner to change the look. The defaul
 
 Select a `.safetensors` file at the top, then use one of the two inner tabs (each has its own analysis button):
 
-- **SVD Resize:** inspect the Krea2 layout and rank, then choose a target rank and alpha handling. The integrated UI always passes `device="cpu"`; it does not use CUDA. The default output suffix is `_SVD_r{rank}`. The target rank must not exceed the source rank, and files with unpaired `lora_A`/`lora_B` tensors are refused. **Analyze & recommend rank** never changes the rank field by itself: press **Apply recommended rank** to use the suggestion. Its energy figures weight every layer by its real update `(alpha/rank)·B@A`.
+- **SVD Resize:** inspect a supported Krea2 layout and rank, then choose a target rank and alpha handling. The integrated UI always uses CPU; it does not use CUDA. The default output suffix is `_SVD_r{rank}`. The target rank must not exceed the source rank. The resizer requires complete 2D A/B pairs with a uniform rank across the file; unsupported layouts, mixed ranks, or unpaired factors are refused. Supported key variants include Kohya (`lora_down` / `lora_up`) and PEFT (`lora_A` / `lora_B`, including `.default`). **Analyze & recommend rank** never changes the rank field by itself: press **Apply recommended rank** to use the suggestion. Its energy figures weight every layer by its real update `(alpha/rank)·B@A`.
   - **Alpha handling** (the LoRA's effective update is `(alpha/rank)·B@A`):
     - `match_rank` (default): the source scale `alpha/rank` is folded into the new `B` and alpha is set to the new rank. Strength is preserved for any source alpha.
     - `keep_ratio`: factors stay unscaled and alpha is multiplied by `new_rank/source_rank`, so `alpha/rank` is unchanged. Strength is preserved.
     - `preserve_alpha`: the alpha number is kept, so `alpha/rank` changes and the strength changes by `source_rank/target_rank`. The run log states this factor.
     - Per-module `.alpha` / `.lora_alpha` tensors are rewritten consistently with the chosen mode; without them, `ss_network_alpha` metadata (or alpha = rank) is used.
-- **Structural Stripper:** choose one of the available Krea2 profiles (Max, Balanced, Compact, or Light), then run the stripper. The default suffix is `_stripped`.
+- **Structural Stripper:** choose one of the available Krea2 profiles (Max, Balanced, Compact, or Light), then run the stripper. These profiles target recognized Krea2 structural key groups; this is not a general-purpose stripper for arbitrary LoRA architectures. The default suffix is `_stripped`.
 - **Analyze structure** (Structural Stripper tab): inspect the tensor groups, dtypes, sizes, rank and metadata without writing a new file.
-- **Dry run:** enable the shared dry-run checkbox to estimate / validate an operation without creating an output.
+- **Dry run:** the Merger dry-run validates the merge without writing output. The LoRA Tools dry-run option performs its supported validation/analysis path without creating an output file; it is not a full payload-level integrity scan of every tensor.
 
 The integrated tools are based on `forge_neo_lora_core.py`, not the Forge Neo / Gradio script adapter. They run in a worker thread and stream messages to the LoRA Tools log. A shared task lock serializes operations across both main tabs. The LoRA Tools tab currently has no force-stop button; let an active operation finish before closing the workbench.
 
@@ -90,7 +90,7 @@ The integrated tools are based on `forge_neo_lora_core.py`, not the Forge Neo / 
 ### Command line
 
 ```bash
-python Krea2_SVD_LoRA_Merger.py \
+python Krea2_SVD_LoRA_Workbench.py \
     --inputs style.safetensors character.safetensors detail.safetensors \
     --weights 1.0 0.7 0.5 \
     --output merged_r32.safetensors \
@@ -141,7 +141,7 @@ A few things to know:
 - **Activation text in the GUI:** the field is refilled whenever you add or remove files. Text you typed yourself is not overwritten; the **Reload from JSON** button rebuilds it. If you clear the field on purpose, an empty activation text is saved. From the command line use `--activation-text`.
 - **Existing JSON:** without `--overwrite` (or the overwrite checkbox) an existing JSON stops the run before any work is done. With overwrite, the old file is first copied to `<name>.json.bak`, because it may contain hand-written notes.
 - If the LoRA was saved but the JSON could not be written, you get a warning rather than a failed run.
-- Use `--no-forge-json` or untick the checkbox in the GUI to skip the file. A dry run prints the JSON that would be written.
+- Use `--no-forge-json` or untick the checkbox in the GUI to skip the file. A merger dry run prints the sidecar JSON that would be written.
 
 ## Cancelling
 
@@ -220,7 +220,7 @@ coefficients are supported for both LoKr and ordinary LoRA contributions.
 CLI example:
 
 ~~~bash
-python Krea2_SVD_LoRA_Merger.py --inputs lokr.safetensors style.safetensors ^
+python Krea2_SVD_LoRA_Workbench.py --inputs lokr.safetensors style.safetensors ^
   --weights 1.0 -0.35 --output merged_matrix_free.safetensors ^
   --target-rank 32 --lokr-matrix-free --lokr-svd-oversample 8 ^
   --lokr-svd-power-iterations 2 --lokr-workspace-max-gb 2.0
@@ -274,7 +274,7 @@ However, the exact trainer that produced a particular LoKr file may be unknown. 
 
 ## Building a standalone Windows executable
 
-See [BUILD_EXE.md](BUILD_EXE.md) for the PyInstaller one-file Windows build instructions, environment requirements, output location, and smoke-test checklist. The executable bundles the application and its dependencies; it does not include LoRA models or user data.
+See [BUILD_EXE.md](BUILD_EXE.md) for Windows PyInstaller build notes. The included build scripts use `--onedir` mode (an executable plus supporting files), not `--onefile`. The executable bundles the application and its dependencies; it does not include LoRA models or user data.
 
 ## Exact LoKr preservation (single final SVD)
 
@@ -289,7 +289,7 @@ merger estimates the float32 A/B factor storage from the SafeTensors headers.
 The GUI uses a conservative 2 GiB estimate limit. CLI example:
 
 ```bash
-python Krea2_SVD_LoRA_Merger.py --inputs lokr_a.safetensors lokr_b.safetensors ordinary.safetensors --output merged_fullrank.safetensors --target-rank 32 --lokr-full-rank --lokr-max-factor-gb 2.0
+python Krea2_SVD_LoRA_Workbench.py --inputs lokr_a.safetensors lokr_b.safetensors ordinary.safetensors --output merged_fullrank.safetensors --target-rank 32 --lokr-full-rank --lokr-max-factor-gb 2.0
 ```
 
 The estimate covers expanded LoKr A/B factors, not every temporary tensor or
