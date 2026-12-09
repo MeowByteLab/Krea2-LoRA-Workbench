@@ -1,13 +1,13 @@
 @echo off
 setlocal EnableExtensions
-title Krea2 SVD LoRA Merger - EXE Builder
+title Krea2 SVD LoRA Workbench - EXE Builder
 
 rem Build a standalone Windows EXE from the current source.
 rem Run this file from the repository root, using a Python environment that has
 rem torch, safetensors, and ttkbootstrap installed.
 
-set "SCRIPT=Krea2_SVD_LoRA_Merger.py"
-set "APP_NAME=Krea2_SVD_LoRA_Merger"
+set "SCRIPT=Krea2_SVD_LoRA_Workbench.py"
+set "APP_NAME=Krea2_SVD_LoRA_Workbench"
 
 if not exist "%SCRIPT%" (
     echo ERROR: %SCRIPT% was not found.
@@ -37,7 +37,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo Building one-file Windows application...
+echo Building one-file Windows Workbench application...
 echo This can take several minutes. The EXE may be large because PyTorch is bundled.
 echo.
 
