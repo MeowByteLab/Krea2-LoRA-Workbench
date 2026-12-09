@@ -38,7 +38,6 @@ in File Explorer or launch it from Command Prompt.
 
 Run either:
 
-- build_exe.bat
 - build_exe_in_dir.bat
 
 These scripts currently perform the same one-folder build.
