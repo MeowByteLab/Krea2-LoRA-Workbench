@@ -778,10 +778,15 @@ def svd_resize_krea2_lora(model_path, target_rank, alpha_mode="match_rank", dry_
     log(alpha_note)
 
     if dry_run:
+        companion_report = (
+            "Forge Neo companions to copy: "
+            + (", ".join(os.path.basename(source) for source, _destination in forge_sidecars)
+               if forge_sidecars else "none found")
+        )
         return (f"Dry run OK (no file written)\nInput: {os.path.basename(model_path)}\n"
                 f"Rank: {source_rank} -> {target_rank}\nPairs: {len(pairs)}\n"
                 f"Estimated tensor payload: {_mb(source_tensor_bytes):.2f} MiB -> {_mb(estimated_tensor_bytes):.2f} MiB\n"
-                f"Estimated tensor reduction: {est_reduction:.1f}%\n{alpha_note}"), None
+                f"Estimated tensor reduction: {est_reduction:.1f}%\n{alpha_note}\n{companion_report}"), None
 
     handled_keys = set()
     for a_key, b_key in pairs:
