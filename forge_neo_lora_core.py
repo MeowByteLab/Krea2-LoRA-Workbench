@@ -7,6 +7,7 @@ import os
 import gc
 import math
 import tempfile
+import shutil
 from collections import Counter
 
 import torch
@@ -100,6 +101,83 @@ def _save_atomic(tensors, output_path, metadata):
     finally:
         if temp is not None and os.path.exists(temp):
             os.remove(temp)
+
+
+_FORGE_PREVIEW_SUFFIXES = (
+    ".png", ".jpg", ".jpeg", ".webp", ".bmp",
+    ".preview.png", ".preview.jpg", ".preview.jpeg", ".preview.webp",
+)
+
+
+def _forge_sidecar_pairs(model_path, output_path):
+    """Return existing Forge Neo JSON/preview sidecars and their new output paths."""
+    source = os.path.splitext(os.path.abspath(model_path))[0]
+    output = os.path.splitext(os.path.abspath(output_path))[0]
+    pairs = []
+
+    source_json = source + ".json"
+    if os.path.isfile(source_json):
+        pairs.append((source_json, output + ".json"))
+
+    for suffix in _FORGE_PREVIEW_SUFFIXES:
+        source_image = source + suffix
+        if os.path.isfile(source_image):
+            pairs.append((source_image, output + suffix))
+
+    return pairs
+
+
+def _prepare_forge_sidecars(pairs, dry_run=False):
+    """Protect existing companion files before SVD starts writing anything."""
+    if dry_run:
+        return
+    collisions = [destination for _source, destination in pairs if os.path.exists(destination)]
+    if collisions:
+        raise FileExistsError(
+            "Forge Neo companion output already exists; nothing will be overwritten:\n"
+            + "\n".join(collisions)
+        )
+
+
+def _copy_sidecar_atomic(source, destination):
+    """Copy one companion file without exposing a partial file or replacing an existing one."""
+    directory = os.path.dirname(destination) or "."
+    fd, temporary = tempfile.mkstemp(
+        prefix=os.path.basename(destination) + ".", suffix=".tmp", dir=directory
+    )
+    os.close(fd)
+    try:
+        shutil.copy2(source, temporary)
+        if os.name == "nt":
+            # On Windows rename fails rather than replacing an existing destination.
+            os.rename(temporary, destination)
+        else:
+            try:
+                # link() publishes atomically and fails if another process created destination.
+                os.link(temporary, destination)
+                os.unlink(temporary)
+            except OSError:
+                if os.path.exists(destination):
+                    raise FileExistsError(
+                        f"Forge Neo companion output already exists: {destination}"
+                    )
+                os.rename(temporary, destination)
+        temporary = None
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.remove(temporary)
+
+
+def _copy_forge_sidecars(pairs, log=_noop_logger):
+    """Copy JSON metadata and preview images next to a successfully resized LoRA."""
+    copied = []
+    for source, destination in pairs:
+        _copy_sidecar_atomic(source, destination)
+        copied.append(destination)
+        log(f"Forge Neo companion copied: {os.path.basename(destination)}")
+    if not copied:
+        log("No Forge Neo JSON or preview image found; no companion files to copy.")
+    return copied
 
 
 def _fmt_alpha(value):
@@ -637,6 +715,15 @@ def svd_resize_krea2_lora(model_path, target_rank, alpha_mode="match_rank", dry_
         suffix = '_' + suffix
     output_path = os.path.splitext(model_path)[0] + suffix + '.safetensors'
     _prepare_output(model_path, output_path, dry_run)   # fail before any heavy work
+    forge_sidecars = _forge_sidecar_pairs(model_path, output_path)
+    _prepare_forge_sidecars(forge_sidecars, dry_run=dry_run)
+
+    if forge_sidecars:
+        log("Forge Neo companion files detected: " + ", ".join(
+            os.path.basename(source) for source, _destination in forge_sidecars
+        ))
+    else:
+        log("No Forge Neo JSON or preview image found beside the source LoRA.")
 
     before_bytes = os.path.getsize(model_path)
     pairs = info["pairs"]
@@ -791,6 +878,13 @@ def svd_resize_krea2_lora(model_path, target_rank, alpha_mode="match_rank", dry_
     finally:
         del out_tensors
         gc.collect()
+
+    # The tensor file is already safely published. Companion-copy errors are reported
+    # as warnings and do not invalidate the completed SVD output.
+    try:
+        _copy_forge_sidecars(forge_sidecars, log=log)
+    except OSError as exc:
+        log(f"WARNING: SVD output was saved, but a Forge Neo companion could not be copied: {exc}")
 
     after_bytes = os.path.getsize(output_path)
     reduction = 100.0 * (1.0 - after_bytes / before_bytes) if before_bytes else 0.0
