@@ -169,12 +169,24 @@ def _copy_sidecar_atomic(source, destination):
 
 
 def _copy_forge_sidecars(pairs, log=_noop_logger):
-    """Copy JSON metadata and preview images next to a successfully resized LoRA."""
+    """Copy JSON metadata and preview images next to a successfully resized LoRA.
+
+    If one companion fails, remove companions already published in this batch so the
+    output is not left with a misleading partial set of sidecar files.
+    """
     copied = []
-    for source, destination in pairs:
-        _copy_sidecar_atomic(source, destination)
-        copied.append(destination)
-        log(f"Forge Neo companion copied: {os.path.basename(destination)}")
+    try:
+        for source, destination in pairs:
+            _copy_sidecar_atomic(source, destination)
+            copied.append(destination)
+            log(f"Forge Neo companion copied: {os.path.basename(destination)}")
+    except Exception:
+        for destination in reversed(copied):
+            try:
+                os.remove(destination)
+            except OSError:
+                pass
+        raise
     if not copied:
         log("No Forge Neo JSON or preview image found; no companion files to copy.")
     return copied
